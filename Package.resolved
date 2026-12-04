@@ -1,5 +1,5 @@
 {
-  "originHash" : "79b6f2300a0b5644c238a003149a5c4516522f05259d1cb1735487f26488fcdb",
+  "originHash" : "fbf33181cfee2bd7283aeadcae0705cfcd1235ca8fc29312a3148928d1d9fb3b",
   "pins" : [
     {
       "identity" : "designscaffold",
@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/xocialize/mlx-birefnet-swift.git",
       "state" : {
-        "revision" : "9f287b3ee640d18784f68d37237c91c07c47177b",
-        "version" : "0.4.2"
+        "revision" : "d63752d3017c074973502fe6a9adf0b507ec56a4",
+        "version" : "0.4.3"
       }
     },
     {
