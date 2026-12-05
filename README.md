@@ -67,6 +67,17 @@ gaea models disable trellis2-1536
   vertices on zero-thickness fins were written with zero-length normals.
 - **`seed`**: the same seed and picture give the same GLB, byte for byte, on the same Mac and build (`deterministic:
   true`; AB-R-0814).
+- **The card-collapse gate** (0.3.0, mlx-trellis2-swift 0.18.0, on every model). On a thin, high-whitespace picture
+  TRELLIS.2 can flatten the sparse structure into a sheet, and the mesh comes out a zero-thickness card. The package
+  then redraws the structure at a derived seed, `seed + k·1,000,003`, up to 7 times, before the mesh is made. A
+  reseeded run says so (Gaea AB-A-0382):
+  - the warning `structure_reseeded`, naming the request's seed, the seed the mesh was drawn at and the retries;
+  - `x-trellis2.seed_used` and `x-trellis2.structure_retries` in `effective`;
+  - `effective.seed` stays the request's seed. The same request still gives the same GLB, so it is the key to
+    reproduce it.
+
+  If every attempt is flat, the least flat one is kept and the warning says the mesh may still be thin. A run that
+  passes first time (most pictures) reports nothing and writes the bytes 0.2.2 wrote.
 - **The result** is a GLB, +Y up, the object's front facing +Z. TRELLIS.2 makes objects in its own front-facing frame,
   so a three-quarter photo still comes out facing +Z. Gaea centres it (or stands it on the ground with
   `placement: grounded`), scales it to `size_m` (1 m by default), marks it AI-generated, and renders the preview.

@@ -1,5 +1,5 @@
 {
-  "originHash" : "fbf33181cfee2bd7283aeadcae0705cfcd1235ca8fc29312a3148928d1d9fb3b",
+  "originHash" : "18a1f6d4cc0e8eac722c494966c7df220be81ff6dc73220ac17f6ba79625595b",
   "pins" : [
     {
       "identity" : "designscaffold",
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/xocialize/mlx-engine-swift.git",
       "state" : {
-        "revision" : "81fe1dbd248903df25fc7cb745b9d7ff0b844201",
-        "version" : "0.82.1"
+        "revision" : "ddd2cf10b433a5c4f6cee562a1c506a00807a7a6",
+        "version" : "0.83.0"
       }
     },
     {
@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/xocialize/mlx-swift",
       "state" : {
-        "revision" : "1ebd51c28f6d3af13c54d933faf0b1181b41a1ef",
-        "version" : "0.33.1"
+        "revision" : "e9713221039f39a23f6ba32102b2a83dbe6d9b00",
+        "version" : "0.33.2"
       }
     },
     {
@@ -69,8 +69,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/xocialize/mlx-trellis2-swift.git",
       "state" : {
-        "revision" : "d25138da33982920b2b9c1f3f47257f49b3902ef",
-        "version" : "0.17.0"
+        "revision" : "4419edab6718e37a6814faf30e0f1f380ad0b469",
+        "version" : "0.18.0"
       }
     },
     {

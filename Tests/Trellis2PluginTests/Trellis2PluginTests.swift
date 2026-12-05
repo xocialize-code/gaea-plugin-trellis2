@@ -83,6 +83,34 @@ import Testing
         #expect(try ask(job(["x-pixal3d.fov": 49]), tier: tiers[0]).fov == nil)
     }
 
+    /// A GLB with a JSON chunk only, padded to four bytes as glTF asks.
+    func glb(_ json: [String: Any]) throws -> Data {
+        var body = try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
+        while body.count % 4 != 0 { body.append(0x20) }
+        func u32(_ v: Int) -> Data { withUnsafeBytes(of: UInt32(v).littleEndian) { Data($0) } }
+        return Data("glTF".utf8) + u32(2) + u32(20 + body.count) + u32(body.count) + Data("JSON".utf8) + body
+    }
+
+    @Test func aReseededGLBIsReported() throws {
+        let extras: [String: Any] = ["trellis2": ["seed": 42, "seed_used": 3_000_051, "structure_gate": "reseeded",
+                                                  "structure_retries": 3, "struct_minmax_extent": 0.41]]
+        let report = try #require(StructureGateReport(glb: glb(["asset": ["version": "2.0", "extras": extras]])))
+        #expect(report == StructureGateReport(seed: 42, seedUsed: 3_000_051, gate: "reseeded", retries: 3))
+        #expect(report.effective == ["x-trellis2.seed_used": .int(3_000_051), "x-trellis2.structure_retries": .int(3)])
+        let warning = report.warning(title: "TRELLIS.2 512")
+        #expect(warning.code == "structure_reseeded" && warning.param == "seed")
+        #expect(warning.message.contains("derived seed 3000051") && warning.message.contains("3 retries"))
+        let exhausted = StructureGateReport(seed: 1, seedUsed: 2_000_007, gate: "exhausted", retries: 7).warning(title: "Pixal3D 1024")
+        #expect(exhausted.message.contains("may still be thin"))
+    }
+
+    @Test func aFirstTryGLBReportsNothing() throws {
+        #expect(StructureGateReport(glb: try glb(["asset": ["version": "2.0", "generator": "TRELLIS2 GLTFExport"]])) == nil)
+        #expect(StructureGateReport(glb: Data("not a glb".utf8)) == nil)
+        let zero: [String: Any] = ["trellis2": ["seed": 5, "seed_used": 5, "structure_gate": "pass", "structure_retries": 0]]
+        #expect(StructureGateReport(glb: try glb(["asset": ["version": "2.0", "extras": zero]])) == nil)
+    }
+
     @Test func anOpaqueMatteIsTheImagesSize() throws {
         let matte = try MattingStep.opaque(Image(format: .png, data: Data(), width: 7, height: 5))
         #expect(matte.width == 7 && matte.height == 5 && matte.kind == .softAlpha)

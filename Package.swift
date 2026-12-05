@@ -21,17 +21,20 @@ let package = Package(
     dependencies: [
         kitPath.map { .package(path: $0) }
             ?? .package(url: "https://github.com/xocialize-code/gaea-plugin-kit.git", from: "0.14.1"), // 0.14.1 on: the manifest names the engine actually linked (MLXEngineRelease)
-        .package(url: "https://github.com/xocialize/mlx-trellis2-swift.git", exact: "0.17.0"),
+        // 0.18.0 adds the card-collapse gate, on by default: a flat structure is redrawn at a derived seed and recorded in
+        // the GLB's asset.extras.trellis2, which the worker reports (StructureGateReport, Gaea AB-A-0382).
+        .package(url: "https://github.com/xocialize/mlx-trellis2-swift.git", exact: "0.18.0"),
         .package(url: "https://github.com/xocialize/mlx-birefnet-swift.git", from: "0.4.3"),
-        // mlx-engine-swift 0.82.1, the first on the fleet's mlx-swift 0.33.1 (contract 1.66.0, which only adds imageLocate
-        // to the 1.65.0 Gaea 1.9 decodes). Pinned exactly: a later 0.x could add fields to the worker's memory report
+        // mlx-engine-swift 0.83.0, the fleet's (contract 1.67.0, which adds only the typed imageLocate to the 1.66.0 of
+        // 0.82.1; the same GLB bytes on the fox at seed 42). Pinned exactly: a later 0.x could add fields to the worker's memory report
         // that GPP v1's closed schema doesn't carry, or a contract Gaea can't decode.
-        .package(url: "https://github.com/xocialize/mlx-engine-swift.git", exact: "0.82.1"),
-        // The fleet's mlx-swift fork, as mlx-engine-swift 0.82.1 takes it: 0.33.1 is upstream 0.33.0 with the vendored
-        // MLX's head-dim-split SDPA routes off, which abort or give wrong attention on M5 (AB-D-0264, AB-R-1009). It
+        .package(url: "https://github.com/xocialize/mlx-engine-swift.git", exact: "0.83.0"),
+        // The fleet's mlx-swift fork: 0.33.1 is upstream 0.33.0 with the vendored MLX's head-dim-split SDPA routes off,
+        // which abort or give wrong attention on M5 (AB-D-0264, AB-R-1009); 0.33.2 adds only ml-explore/mlx#4744, GPU pad
+        // past 2^31 elements (AB-A-0332). It
         // replaces the 0.32.4 leak-fix fork (AB-D-0208), whose fix upstream 0.33.0 carries. A root line naming
         // ml-explore's URL would win and drop the patch.
-        .package(url: "https://github.com/xocialize/mlx-swift", exact: "0.33.1"),
+        .package(url: "https://github.com/xocialize/mlx-swift", exact: "0.33.2"),
     ],
     targets: [
         .target(

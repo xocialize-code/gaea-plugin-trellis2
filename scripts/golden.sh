@@ -10,6 +10,17 @@
 # - TRELLIS.2 at 512: the fox photo with its background removed (BiRefNet), the fox already cut out (its alpha used as it
 #   is), the fox kept whole, another seed, faces and texture size, and the detail maps;
 # - Pixal3D at 1024: its bf16 and bf16-lowmem lanes (the same GLB), and another field of view.
+# - The card-collapse gate (0.3.0, mlx-trellis2-swift 0.18.0): FLAT names a picture TRELLIS.2 flattens into a card
+#   (mlx-3d's collapsing-input.png, sha256 3a397e63…; of unknown origin, so it is passed by path and never committed).
+#   At FLAT_SEED it must reseed: the worker's result carries the warning structure_reseeded and x-trellis2.seed_used and
+#   x-trellis2.structure_retries in effective, effective.seed stays the request's, seed_used = seed + retries·1,000,003,
+#   in-process reads the same from the same GLB, and a plain run at seed_used passes first time with the same BIN chunk.
+#   Without FLAT the section is skipped, and says so.
+# - REF (default: 0.2.2's golden of 2026-12-04) holds an earlier release's GLBs: each case that passes first time must
+#   be the same bytes, and report neither value nor the warning.
+# - RESEEDED (default: cutout) names the existing cases the gate redraws. The fox cut-out at seed 42 was a flat card in
+#   0.2.2's golden (min/max extent 0.011): it must now report the reseed consistently, the earlier release's GLB must
+#   measure flat (under 0.1) and the new one not.
 # FULL=1 adds TRELLIS.2 at 1024 and 1536 and Pixal3D at 1536 (7 to 11 minutes each, twice).
 set -uo pipefail
 ROOT=${0:A:h:h}
@@ -18,6 +29,10 @@ OUT=${1:?out dir}; mkdir -p $OUT
 B=$ROOT/dist/trellis2.gaeaplugin
 F=$ROOT/Tests/Fixtures
 MODELS=${CHECK_MODELS_ROOT:-/Volumes/DEV_VOL1/Models}
+REF=${REF:-/Volumes/DEV_VOL1/Evidence/plugin-birefnet-0.4.3/trellis2/golden}
+FLAT=${FLAT:-/Volumes/DEV_ARCHIVE/DevelopmentArchive/mlxengine-3d/DEV/TrellisDev/card-collapse/app-repro/collapsing-input.png}
+FLAT_SEED=${FLAT_SEED:-42}
+RESEEDED=(${=RESEEDED:-cutout})
 SWIFTPM=(-c release --build-system swiftbuild)
 xcrun swift build $SWIFTPM --product trellis2-inproc > /dev/null && xcrun swift build -c release --product gaea-plugin-check > /dev/null
 INPROC=$(xcrun swift build $SWIFTPM --show-bin-path)/trellis2-inproc; CHECK=$(xcrun swift build -c release --show-bin-path)/gaea-plugin-check
@@ -62,6 +77,54 @@ case_() {
   local facts=$(glb $OUT/$name-gpp.glb 2>/dev/null)
   if [[ -n $a && $a == $b && $facts == "v2 chunks=JSON,BIN texture=$texture "* ]]; then pass=$((pass+1)); say "PASS  $name: the same GLB, sha256 $a…, $facts"
   else fail=$((fail+1)); say "FAIL  $name: $a… / $b…, $facts (want v2 chunks=JSON,BIN texture=$texture)"; fi
+  [[ ${GATED:-0} == 1 ]] && return
+  if (( ${RESEEDED[(Ie)$name]} )); then
+    # A case the gate redraws: reported consistently, no longer flat, where the earlier release's mesh was.
+    local report=$(gate $OUT/$name.gpp 2>> $LOG) r=0
+    r=$(print -r -- $report | sed -n 's/.*retries=\([0-9]*\).*/\1/p')
+    if [[ -n $r && $r -gt 0 && $report == "structure_reseeded seed=$seed seed_used=$(( seed + r * 1000003 )) retries=$r" ]] \
+       && python3 -c "import json,sys; j=json.load(open('$OUT/$name-inproc.json')); sys.exit(0 if j.get('structure_retries') == $r else 1)"; then
+      pass=$((pass+1)); say "PASS  $name: reseeded and reported ($report), in-process the same"
+    else fail=$((fail+1)); say "FAIL  $name: want a consistent structure_reseeded, got '$report'"; fi
+    local now=$(flatness $OUT/$name-gpp.glb) was=$( [[ -f $REF/$name-gpp.glb ]] && flatness $REF/$name-gpp.glb || echo 0 )
+    if (( now >= 0.1 && was < 0.1 )); then pass=$((pass+1)); say "PASS  $name: no longer flat: min/max extent $now, where the earlier release's was $was"
+    else fail=$((fail+1)); say "FAIL  $name: min/max extent $now (earlier release $was)"; fi
+    return
+  fi
+  # A run that passes first time reports no reseed, and writes what the earlier release wrote.
+  if [[ -z $(gate $OUT/$name.gpp) ]]; then pass=$((pass+1)); say "PASS  $name: no structure_reseeded, no x-trellis2.seed_used"
+  else fail=$((fail+1)); say "FAIL  $name: a reseed reported: $(gate $OUT/$name.gpp)"; fi
+  if [[ -f $REF/$name-gpp.glb ]]; then
+    local r=$(shasum -a 256 $REF/$name-gpp.glb | cut -c1-16)
+    if [[ $a == $r ]]; then pass=$((pass+1)); say "PASS  $name: byte for byte the earlier release's ($REF)"
+    else fail=$((fail+1)); say "FAIL  $name: $a… against the earlier release's $r…"; fi
+  fi
+}
+# flatness <glb>: the mesh's smallest extent over its largest, from POSITION's min and max (a card is near 0)
+flatness() { python3 - $1 <<'PY'
+import json, struct, sys
+d = open(sys.argv[1], 'rb').read(); n = struct.unpack('<I', d[12:16])[0]; g = json.loads(d[20:20 + n])
+lo, hi = [1e9] * 3, [-1e9] * 3
+for m in g['meshes']:
+    for p in m['primitives']:
+        a = g['accessors'][p['attributes']['POSITION']]
+        lo = [min(x, y) for x, y in zip(lo, a['min'])]; hi = [max(x, y) for x, y in zip(hi, a['max'])]
+e = [h - l for l, h in zip(lo, hi)]; print(f"{min(e) / max(e):.4f}")
+PY
+}
+# gate <session.gpp>: the worker result's reseed report, empty when there is none:
+# "<code> seed=<effective.seed> seed_used=<n> retries=<n>"
+gate() { python3 - $1 <<'PY'
+import json, sys
+for line in open(sys.argv[1]):
+    if not line.startswith('W {'): continue
+    m = json.loads(line[2:])
+    if m.get('type') != 'result': continue
+    e = m.get('effective', {}); w = [x for x in m.get('warnings', []) if x['code'] == 'structure_reseeded']
+    if w or 'x-trellis2.seed_used' in e or 'x-trellis2.structure_retries' in e:
+        print(f"{','.join(x['code'] for x in w) or '-'} seed={e.get('seed')} seed_used={e.get('x-trellis2.seed_used')} retries={e.get('x-trellis2.structure_retries')}")
+        for x in w: print('  message:', x['message'], file=sys.stderr)
+PY
 }
 # has <glb> <python expression over g, the GLB's JSON>: a fact about the file
 has() { python3 - $1 "$2" <<'PY'
@@ -91,6 +154,46 @@ else fail=$((fail+1)); say "FAIL  pixal3d: the two lanes' GLBs differ"; fi
 case_ pixal3d-fov49 pixal3d-1024 bf16 $F/fox.png remove 42 60000 1024 '{"x-pixal3d.fov":49}' --fov 49
 if ! cmp -s $OUT/pixal3d-fov49-gpp.glb $OUT/pixal3d-bf16-gpp.glb; then pass=$((pass+1)); say "PASS  pixal3d: a 49° field of view gives another mesh than 20°"
 else fail=$((fail+1)); say "FAIL  pixal3d: the field of view changed nothing"; fi
+# The card-collapse gate (0.3.0): the flat picture, kept whole as mlx-3d measured it (no matting).
+if [[ -f $FLAT ]]; then
+  GATED=1 case_ flat trellis2-512 bf16 $FLAT keep $FLAT_SEED 20000 512
+  report=$(gate $OUT/flat.gpp 2>> $LOG); say "      flat: $report"
+  used=$(print -r -- $report | sed -n 's/.*seed_used=\([0-9]*\).*/\1/p'); retries=$(print -r -- $report | sed -n 's/.*retries=\([0-9]*\).*/\1/p')
+  if [[ $report == "structure_reseeded seed=$FLAT_SEED seed_used="* && -n $used && -n $retries && $retries -gt 0 \
+        && $used == $(( FLAT_SEED + retries * 1000003 )) ]]; then
+    pass=$((pass+1)); say "PASS  flat: reseeded and reported: the warning, seed_used $used = $FLAT_SEED + $retries·1,000,003, effective.seed $FLAT_SEED"
+  else fail=$((fail+1)); say "FAIL  flat: want structure_reseeded with seed_used = seed + retries·1,000,003, got '$report'"; fi
+  fl=$(flatness $OUT/flat-gpp.glb)
+  if (( fl >= 0.1 )); then pass=$((pass+1)); say "PASS  flat: the mesh is volumetric: min/max extent $fl"
+  else fail=$((fail+1)); say "FAIL  flat: min/max extent $fl, still a card"; fi
+  if python3 -c "import json,sys; j=json.load(open('$OUT/flat-inproc.json')); sys.exit(0 if (j.get('seed_used'), j.get('structure_retries')) == ($used, $retries) else 1)" 2>> $LOG; then
+    pass=$((pass+1)); say "PASS  flat: in-process reads the same seed_used and retries from its GLB"
+  else fail=$((fail+1)); say "FAIL  flat: in-process reads $(cat $OUT/flat-inproc.json)"; fi
+  if has $OUT/flat-gpp.glb "g['asset']['extras']['trellis2']['seed_used'] == $used and g['asset']['extras']['trellis2']['structure_gate'] == 'reseeded'"; then
+    pass=$((pass+1)); say "PASS  flat: the GLB records the reseed in asset.extras.trellis2"
+  else fail=$((fail+1)); say "FAIL  flat: no asset.extras.trellis2 in the GLB"; fi
+  # The same request again: the same GLB.
+  $CHECK $B --operation mesh.generate --model trellis2-512 --lane bf16 --seed $FLAT_SEED \
+    --params '{"max_faces":20000,"texture_size":512,"background":"keep","resolution":512}' --input "image=$FLAT" \
+    --models-root "$MODELS" --budget 100000000000 --timeout 3600 --session $OUT/flat-again.gpp > $OUT/flat-again-gpp.log 2>&1
+  f=$(outputs $OUT/flat-again-gpp.log | head -1); [[ -f $f ]] && cp $f $OUT/flat-again-gpp.glb
+  if cmp -s $OUT/flat-gpp.glb $OUT/flat-again-gpp.glb && [[ $(gate $OUT/flat-again.gpp 2> /dev/null) == $report ]]; then
+    pass=$((pass+1)); say "PASS  flat: the same request again gives the same GLB and the same report"
+  else fail=$((fail+1)); say "FAIL  flat: a second run differs"; fi
+  # A plain run at the seed used: it passes first time, reports nothing, and draws the same mesh.
+  GATED=1 case_ flat-at-used trellis2-512 bf16 $FLAT keep $used 20000 512
+  if [[ -z $(gate $OUT/flat-at-used.gpp 2> /dev/null) ]] && python3 - $OUT/flat-gpp.glb $OUT/flat-at-used-gpp.glb <<'PY'
+import struct, sys
+def bin(f):
+    d = open(f, 'rb').read(); n = struct.unpack('<I', d[12:16])[0]; return d[20 + n + 8:].rstrip(b'\0')
+sys.exit(0 if bin(sys.argv[1]) == bin(sys.argv[2]) else 1)
+PY
+  then pass=$((pass+1)); say "PASS  flat: a plain run at seed $used passes first time and gives the reseeded run's BIN chunk"
+  else fail=$((fail+1)); say "FAIL  flat: the run at seed $used reports a reseed or draws another mesh"; fi
+else
+  say "SKIP  the card-collapse gate: no flat picture at $FLAT (set FLAT)"
+fi
+
 if [[ ${FULL:-0} == 1 ]]; then
   case_ r1024 trellis2-1024 bf16 $F/fox.png remove 42 100000 1024
   case_ r1536 trellis2-1536 bf16 $F/fox.png remove 42 100000 2048

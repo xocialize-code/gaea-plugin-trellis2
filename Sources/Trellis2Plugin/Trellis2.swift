@@ -30,6 +30,10 @@ import UniformTypeIdentifiers
 // - The GLB is +Y up at the model's scale; Gaea places it, writes the disclosure and licences into it, and renders the
 //   preview (GPP-1 §3.3.4). Its DINOv3 conditioner's licence asks for "Built with DINOv3" wherever it ships: the offers
 //   carry it as the licence's attribution, and Gaea writes it into every mesh and preview.
+// - The card-collapse gate (0.3.0, mlx-trellis2-swift 0.18.0, on): a structure that comes out flat is redrawn at a
+//   derived seed before the mesh is made, on every model. A reseeded run adds `x-trellis2.seed_used` and
+//   `x-trellis2.structure_retries` to effective with the warning `structure_reseeded`; `effective.seed` stays the
+//   request's seed, which still reproduces the same GLB (Gaea AB-A-0382, StructureGateReport).
 
 public let birefnetID = "birefnet"
 
@@ -269,7 +273,71 @@ func generate(_ tier: Tier) -> EngineOperation {
         try mesh.data.write(to: file)
         var effective = ask.effective
         effective["resolution"] = .int(Int64(tier.resolution))
-        return RunResult(outputs: [.file("mesh", file, mediaType: "model/gltf-binary")], effective: effective)
+        var warnings: [Warning] = []
+        // The card-collapse gate (mlx-trellis2-swift 0.18.0, Gaea AB-A-0382): read from the GLB before Gaea re-exports it.
+        if let gate = StructureGateReport(glb: mesh.data) {
+            effective.merge(gate.effective) { _, new in new }
+            warnings.append(gate.warning(title: tier.title))
+        }
+        return RunResult(outputs: [.file("mesh", file, mediaType: "model/gltf-binary")], effective: effective, warnings: warnings)
+    }
+}
+
+// MARK: - The card-collapse gate
+
+/// What mlx-trellis2-swift's structure gate (0.18.0, on by default, mlx-3d's AB-T-0754) did on a run, from the GLB's
+/// `asset.extras.trellis2`. On a thin, high-whitespace picture TRELLIS.2 can flatten the sparse structure into a sheet,
+/// and everything after it renders a zero-thickness card. The gate resamples such a structure at
+/// `seed + k·1,000,003`, up to 7 times, and records it in the GLB. A run that passed first time has no extras, and its
+/// bytes are those written before the gate. `ImageTo3DResponse` carries no seed, so the GLB is the only record.
+///
+/// Gaea's decision (AB-A-0382): the gate stays on; a reseeded run reports `x-trellis2.seed_used` and
+/// `x-trellis2.structure_retries` in effective, with the warning `structure_reseeded`. `effective.seed` stays the
+/// request's seed: the same request gives the same GLB, so it is still the reproduction key.
+public struct StructureGateReport: Sendable, Equatable {
+    public static let warningCode = "structure_reseeded"
+    public static let seedUsedKey = "x-trellis2.seed_used"
+    public static let retriesKey = "x-trellis2.structure_retries"
+
+    public var seed: UInt64
+    public var seedUsed: UInt64
+    /// `reseeded`, or `exhausted` when every attempt was flat and the least flat one was kept.
+    public var gate: String
+    public var retries: Int
+
+    public init(seed: UInt64, seedUsed: UInt64, gate: String, retries: Int) {
+        self.seed = seed; self.seedUsed = seedUsed; self.gate = gate; self.retries = retries
+    }
+
+    /// The report in a GLB, or nil when its structure wasn't reseeded (no `asset.extras.trellis2`, or no retries).
+    public init?(glb: Data) {
+        guard glb.count >= 20, glb.prefix(4) == Data("glTF".utf8) else { return nil }
+        func u32(_ at: Int) -> Int {
+            glb[glb.startIndex + at ..< glb.startIndex + at + 4].enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
+        }
+        let length = u32(12)
+        guard u32(16) == 0x4E4F_534A, 20 + length <= glb.count, // "JSON"
+              let json = try? JSONSerialization.jsonObject(with: glb[glb.startIndex + 20 ..< glb.startIndex + 20 + length]) as? [String: Any],
+              let extras = ((json["asset"] as? [String: Any])?["extras"] as? [String: Any])?["trellis2"] as? [String: Any],
+              let seed = (extras["seed"] as? NSNumber)?.uint64Value, let used = (extras["seed_used"] as? NSNumber)?.uint64Value,
+              let retries = (extras["structure_retries"] as? NSNumber)?.intValue, retries > 0 else { return nil }
+        self.init(seed: seed, seedUsed: used, gate: extras["structure_gate"] as? String ?? "reseeded", retries: retries)
+    }
+
+    public var effective: [String: JSONValue] {
+        [Self.seedUsedKey: .int(Int64(bitPattern: seedUsed)), Self.retriesKey: .int(Int64(retries))]
+    }
+
+    public func warning(title: String) -> Warning {
+        let tries = retries == 1 ? "1 retry" : "\(retries) retries"
+        let message = gate == "exhausted"
+            ? "Every structure \(title) drew from seed \(seed) came out flat (a zero-thickness card), after \(tries). The mesh "
+                + "is the least flat one, drawn at the derived seed \(seedUsed), and may still be thin. The same request gives the "
+                + "same mesh; seed \(seed) stays its reproduction key."
+            : "The first structure \(title) drew at seed \(seed) came out flat (a zero-thickness card), so the mesh was drawn at "
+                + "the derived seed \(seedUsed), after \(tries). The same request gives the same mesh; seed \(seed) stays its "
+                + "reproduction key."
+        return Warning(code: Self.warningCode, message: message, param: "seed")
     }
 }
 
@@ -351,8 +419,10 @@ func offer(_ tier: Tier) -> PluginManifest.Offer {
 
 public let trellis2Plugin = GaeaPluginDefinition(
     // Pixal3D's typed cameras came with mlx-engine-swift 0.79.0 (contract 1.64.0): Gaea 1.8.0 is the first on it. 0.2.1 is
-    // on mlx-engine-swift 0.82.1 (contract 1.66.0, which adds only imageLocate).
-    id: "com.xocialize.gaea.trellis2", version: "0.2.2", minGaea: "1.8.0", team: "CFZS6RXUCP",
+    // on mlx-engine-swift 0.82.1 (contract 1.66.0, which adds only imageLocate). 0.3.0 is on mlx-trellis2-swift 0.18.0
+    // and the fleet's stack (mlx-engine-swift 0.83.0, mlx-swift 0.33.2),
+    // whose card-collapse gate is reported as `structure_reseeded` (AB-A-0382).
+    id: "com.xocialize.gaea.trellis2", version: "0.3.0", minGaea: "1.8.0", team: "CFZS6RXUCP",
     repo: "https://github.com/xocialize-code/gaea-plugin-trellis2", title: "TRELLIS.2",
     summary: "Microsoft's TRELLIS.2: a textured 3D mesh (GLB) of the object in one picture (MES mesh.generate), at 512, 1024 or 1536; and Pixal3D, which follows the photo pixel for pixel. Built with DINOv3.",
     license: "Apache-2.0", executable: "gaea-trellis2-worker",

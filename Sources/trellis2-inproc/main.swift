@@ -71,6 +71,12 @@ guard let mesh = (response as? ImageTo3DResponse)?.mesh else { fatalError("TRELL
 result["run_s"] = seconds(since: clock)
 result["faces_made"] = mesh.faceCount ?? 0
 result["vertices"] = mesh.vertexCount ?? 0
+// The card-collapse gate (0.3.0): what the worker reports from the same GLB, so golden can compare it.
+if let gate = StructureGateReport(glb: mesh.data) {
+    result["seed_used"] = gate.seedUsed
+    result["structure_retries"] = gate.retries
+    result["structure_gate"] = gate.gate
+}
 if let out = option("--out") { try mesh.data.write(to: URL(fileURLWithPath: out)) }
 var usage = rusage()
 getrusage(RUSAGE_SELF, &usage)
