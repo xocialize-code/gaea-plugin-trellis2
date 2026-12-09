@@ -9,7 +9,9 @@
 # Cases:
 # - TRELLIS.2 at 512: the fox photo with its background removed (BiRefNet), the fox already cut out (its alpha used as it
 #   is), the fox kept whole, another seed, faces and texture size, and the detail maps;
-# - Pixal3D at 1024: its bf16 and bf16-lowmem lanes (the same GLB), and another field of view.
+# - Pixal3D at 1024: its bf16 and bf16-lowmem lanes (the same GLB), and another field of view. 0.4.0
+#   (mlx-trellis2-swift 0.19.0): each reports its camera as effective.camera, the same as in-process reads from the same
+#   response and GLB, rigid, its crop a square; against REF the BIN chunk must be the same (the JSON adds the crop).
 # - The card-collapse gate (0.3.0, mlx-trellis2-swift 0.18.0): FLAT names a picture TRELLIS.2 flattens into a card
 #   (mlx-3d's collapsing-input.png, sha256 3a397e63…; of unknown origin, so it is passed by path and never committed).
 #   At FLAT_SEED it must reseed: the worker's result carries the warning structure_reseeded and x-trellis2.seed_used and
@@ -94,11 +96,47 @@ case_() {
   # A run that passes first time reports no reseed, and writes what the earlier release wrote.
   if [[ -z $(gate $OUT/$name.gpp) ]]; then pass=$((pass+1)); say "PASS  $name: no structure_reseeded, no x-trellis2.seed_used"
   else fail=$((fail+1)); say "FAIL  $name: a reseed reported: $(gate $OUT/$name.gpp)"; fi
-  if [[ -f $REF/$name-gpp.glb ]]; then
+  if [[ -f $REF/$name-gpp.glb && $model == pixal3d-* ]]; then
+    # 0.4.0 (mlx-trellis2-swift 0.19.0): every Pixal3D GLB records its crop in asset.extras.trellis2, so its JSON moved;
+    # the geometry and textures (the BIN chunk) must not have.
+    local r=$(binsha $REF/$name-gpp.glb) n=$(binsha $OUT/$name-gpp.glb)
+    if [[ -n $n && $n == $r ]]; then pass=$((pass+1)); say "PASS  $name: the earlier release's BIN chunk, byte for byte ($REF); the JSON adds the crop"
+    else fail=$((fail+1)); say "FAIL  $name: BIN chunk $n… against the earlier release's $r…"; fi
+  elif [[ -f $REF/$name-gpp.glb ]]; then
     local r=$(shasum -a 256 $REF/$name-gpp.glb | cut -c1-16)
     if [[ $a == $r ]]; then pass=$((pass+1)); say "PASS  $name: byte for byte the earlier release's ($REF)"
     else fail=$((fail+1)); say "FAIL  $name: $a… against the earlier release's $r…"; fi
   fi
+  [[ $model == pixal3d-* ]] && camera_check $name
+}
+# binsha <glb>: the sha256 of the GLB's BIN chunk (16 hex digits)
+binsha() { python3 - $1 <<'PY'
+import hashlib, struct, sys
+d = open(sys.argv[1], 'rb').read(); n = struct.unpack('<I', d[12:16])[0]; i = 20 + n
+m = struct.unpack('<I', d[i:i + 4])[0]; print(hashlib.sha256(d[i + 8:i + 8 + m]).hexdigest()[:16])
+PY
+}
+# camera_check <name>: Pixal3D's camera (0.4.0, MES RFC 0015): the worker's effective.camera is in-process's, from the same
+# response and GLB, rigid, the crop a square (the fox is cut out) whose image size is the picture's.
+camera_check() { local name=$1
+  local report=$(python3 - $OUT/$name.gpp $OUT/$name-inproc.json <<'PY'
+import json, math, sys
+cam = None
+for line in open(sys.argv[1]):
+    if line.startswith('W {'):
+        m = json.loads(line[2:])
+        if m.get('type') == 'result': cam = m.get('effective', {}).get('camera')
+ref = json.load(open(sys.argv[2])).get('camera')
+if not cam or cam != ref: print(f"worker {cam} / in-process {ref}"); sys.exit(1)
+r = cam['to_mesh']; R = [[r[0], r[1], r[2]], [r[4], r[5], r[6]], [r[8], r[9], r[10]]]
+ortho = all(abs(sum(R[k][i] * R[k][j] for k in range(3)) - (i == j)) < 1e-3 for i in range(3) for j in range(3))
+x, y, w, h = cam['crop']
+if not (ortho and r[12:] == [0, 0, 0, 1] and abs(w - h) <= 0.01 * w): print(f"not rigid, or not square: {cam}"); sys.exit(1)
+print(f"fov {cam['fov_x_deg']}°, crop [{x:.1f}, {y:.1f}, {w:.1f}, {h:.1f}], camera at {[round(v, 3) for v in (r[3], r[7], r[11])]}")
+PY
+)
+  if (( $? == 0 )); then pass=$((pass+1)); say "PASS  $name: the camera, the in-process one: $report"
+  else fail=$((fail+1)); say "FAIL  $name: the camera: $report"; fi
 }
 # flatness <glb>: the mesh's smallest extent over its largest, from POSITION's min and max (a card is near 0)
 flatness() { python3 - $1 <<'PY'

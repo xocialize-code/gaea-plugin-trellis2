@@ -1,5 +1,5 @@
 {
-  "originHash" : "18a1f6d4cc0e8eac722c494966c7df220be81ff6dc73220ac17f6ba79625595b",
+  "originHash" : "2a81a542316fbddf144020472d6e75288cd1caa6a641d416062e1bce9fe9e89c",
   "pins" : [
     {
       "identity" : "designscaffold",
@@ -69,8 +69,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/xocialize/mlx-trellis2-swift.git",
       "state" : {
-        "revision" : "4419edab6718e37a6814faf30e0f1f380ad0b469",
-        "version" : "0.18.0"
+        "revision" : "3260bf15862d15184a54ae8352f29277a3c181d2",
+        "version" : "0.19.0"
       }
     },
     {

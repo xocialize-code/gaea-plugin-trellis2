@@ -34,6 +34,9 @@ import UniformTypeIdentifiers
 //   derived seed before the mesh is made, on every model. A reseeded run adds `x-trellis2.seed_used` and
 //   `x-trellis2.structure_retries` to effective with the warning `structure_reseeded`; `effective.seed` stays the
 //   request's seed, which still reproduces the same GLB (Gaea AB-A-0382, StructureGateReport).
+// - Pixal3D's camera (0.4.0, mlx-trellis2-swift 0.19.0, needs Gaea 1.17.0): every Pixal3D run reports the camera
+//   through which it read the picture as `effective.camera` (MES RFC 0015), `supports.camera` on its offers; the worker
+//   gives it in the GLB's frame and Gaea composes its placement into it (CameraReport, vrmx-studio's AB-A-0394).
 
 public let birefnetID = "birefnet"
 
@@ -135,7 +138,7 @@ public enum MattingStep {
         return Matte(format: .png, data: out as Data, width: w, height: h, kind: .softAlpha)
     }
 
-    static func size(_ image: Image) throws -> (Int, Int) {
+    public static func size(_ image: Image) throws -> (Int, Int) {
         if let w = image.width, let h = image.height { return (w, h) }
         guard let source = CGImageSourceCreateWithData(image.data as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -279,6 +282,16 @@ func generate(_ tier: Tier) -> EngineOperation {
             effective.merge(gate.effective) { _, new in new }
             warnings.append(gate.warning(title: tier.title))
         }
+        // Pixal3D's camera (MES RFC 0015): in the GLB's own frame; Gaea composes its placement into it.
+        if tier.pixal3d {
+            let typed = response as? ImageTo3DResponse
+            if let camera = try CameraReport(camera: typed?.camera, glb: mesh.data,
+                                             pictureSize: (picture.width ?? 0, picture.height ?? 0)) {
+                effective.merge(camera.effective) { _, new in new }
+            } else {
+                warnings.append(CameraReport.unavailable(title: tier.title))
+            }
+        }
         return RunResult(outputs: [.file("mesh", file, mediaType: "model/gltf-binary")], effective: effective, warnings: warnings)
     }
 }
@@ -311,14 +324,7 @@ public struct StructureGateReport: Sendable, Equatable {
 
     /// The report in a GLB, or nil when its structure wasn't reseeded (no `asset.extras.trellis2`, or no retries).
     public init?(glb: Data) {
-        guard glb.count >= 20, glb.prefix(4) == Data("glTF".utf8) else { return nil }
-        func u32(_ at: Int) -> Int {
-            glb[glb.startIndex + at ..< glb.startIndex + at + 4].enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
-        }
-        let length = u32(12)
-        guard u32(16) == 0x4E4F_534A, 20 + length <= glb.count, // "JSON"
-              let json = try? JSONSerialization.jsonObject(with: glb[glb.startIndex + 20 ..< glb.startIndex + 20 + length]) as? [String: Any],
-              let extras = ((json["asset"] as? [String: Any])?["extras"] as? [String: Any])?["trellis2"] as? [String: Any],
+        guard let extras = trellis2Extras(glb),
               let seed = (extras["seed"] as? NSNumber)?.uint64Value, let used = (extras["seed_used"] as? NSNumber)?.uint64Value,
               let retries = (extras["structure_retries"] as? NSNumber)?.intValue, retries > 0 else { return nil }
         self.init(seed: seed, seedUsed: used, gate: extras["structure_gate"] as? String ?? "reseeded", retries: retries)
@@ -338,6 +344,71 @@ public struct StructureGateReport: Sendable, Equatable {
                 + "the derived seed \(seedUsed), after \(tries). The same request gives the same mesh; seed \(seed) stays its "
                 + "reproduction key."
         return Warning(code: Self.warningCode, message: message, param: "seed")
+    }
+}
+
+/// The GLB's `asset.extras.trellis2`, where mlx-trellis2-swift records what a run did, or nil.
+func trellis2Extras(_ glb: Data) -> [String: Any]? {
+    guard glb.count >= 20, glb.prefix(4) == Data("glTF".utf8) else { return nil }
+    func u32(_ at: Int) -> Int {
+        glb[glb.startIndex + at ..< glb.startIndex + at + 4].enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
+    }
+    let length = u32(12)
+    guard u32(16) == 0x4E4F_534A, 20 + length <= glb.count, // "JSON"
+          let json = try? JSONSerialization.jsonObject(with: glb[glb.startIndex + 20 ..< glb.startIndex + 20 + length]) as? [String: Any]
+    else { return nil }
+    return ((json["asset"] as? [String: Any])?["extras"] as? [String: Any])?["trellis2"] as? [String: Any]
+}
+
+// MARK: - Pixal3D's camera
+
+/// The camera through which a Pixal3D model read the picture (MES Mesh §3.1, RFC 0015; vrmx-studio's AB-A-0394), as GPP's
+/// `effective.camera`: `{fov_x_deg, to_mesh, crop}`. `to_mesh` is view 0's camera-to-world, row-major, in the GLB's own
+/// frame, before Gaea's placement: Gaea composes its placement into it (GPP-1 §3.3.4). `crop` is the square the package
+/// cut the picture to (mlx-trellis2-swift 0.19.0, AB-A-0395), `[x, y, w, h]` in pixels of the picture as the worker got
+/// it, which Gaea sends upright; the response carries the field of view and the matrix, and the GLB's
+/// `asset.extras.trellis2` the crop.
+///
+/// When the matte found nothing (no pixel above the package's 0.8 alpha), the package stretches the whole picture to a
+/// square, and a camera with square pixels can't describe that: the run reports no camera, with the warning
+/// `camera_unavailable`.
+public struct CameraReport: Sendable, Equatable {
+    public static let key = "camera"
+    public static let warningCode = "camera_unavailable"
+
+    public var fovX: Double
+    public var toMesh: [Double]
+    public var crop: [Double]
+
+    public init(fovX: Double, toMesh: [Double], crop: [Double]) {
+        self.fovX = fovX; self.toMesh = toMesh; self.crop = crop
+    }
+
+    /// The report of a Pixal3D run, or nil when the picture was stretched (see the type). Throws when the run left out
+    /// the camera or the crop, or the crop is of another picture than `pictureSize`.
+    public init?(camera: ImageTo3DCamera?, glb: Data, pictureSize: (width: Int, height: Int)) throws {
+        guard let fov = camera?.fovXDegrees, let matrix = camera?.cameraToWorld, matrix.count == 16 else {
+            throw GPPError(.modelError, "Pixal3D returned no camera.")
+        }
+        let extras = trellis2Extras(glb)
+        guard let crop = (extras?["pixal3d_crop"] as? [NSNumber])?.map(\.doubleValue), crop.count == 4,
+              let size = (extras?["pixal3d_image_size"] as? [NSNumber])?.map(\.intValue), size.count == 2 else {
+            throw GPPError(.modelError, "Pixal3D returned no crop for its camera.")
+        }
+        guard size == [pictureSize.width, pictureSize.height] else {
+            throw GPPError(.modelError, "Pixal3D's crop is of a \(size[0])×\(size[1]) picture; it was sent \(pictureSize.width)×\(pictureSize.height).")
+        }
+        guard crop[2] > 0, crop[3] > 0, abs(crop[2] - crop[3]) <= 0.01 * max(crop[2], crop[3]) else { return nil }
+        self.init(fovX: fov, toMesh: matrix, crop: crop)
+    }
+
+    public var effective: [String: JSONValue] {
+        [Self.key: ["fov_x_deg": .double(fovX), "to_mesh": .array(toMesh.map { .double($0) }), "crop": .array(crop.map { .double($0) })]]
+    }
+
+    public static func unavailable(title: String) -> Warning {
+        Warning(code: warningCode, message: "\(title) found no object in the picture, so it stretched the whole picture to a square, "
+                    + "and there is no camera with square pixels to report.")
     }
 }
 
@@ -412,6 +483,11 @@ func offer(_ tier: Tier) -> PluginManifest.Offer {
     ]
     // Stock TRELLIS.2 keeps the `default` member 0.1.0 wrote; Pixal3D runs only by name.
     if tier.pixal3d { model["named_only"] = true } else { model["default"] = .bool(tier.isDefault) }
+    // Pixal3D reads the picture through a camera and reports it (MES RFC 0015, Gaea 1.17.0).
+    if tier.pixal3d, case .object(var supports)? = model["supports"] {
+        supports["camera"] = true
+        model["supports"] = .object(supports)
+    }
     return PluginManifest.Offer(
         operation: "mesh.generate", profile: "mesh", model: .object(model), params: params(tier),
         defaults: ["max_faces": .int(Int64(defaultFaces)), "texture_size": .int(Int64(defaultTextureSize))])
@@ -421,8 +497,10 @@ public let trellis2Plugin = GaeaPluginDefinition(
     // Pixal3D's typed cameras came with mlx-engine-swift 0.79.0 (contract 1.64.0): Gaea 1.8.0 is the first on it. 0.2.1 is
     // on mlx-engine-swift 0.82.1 (contract 1.66.0, which adds only imageLocate). 0.3.0 is on mlx-trellis2-swift 0.18.0
     // and the fleet's stack (mlx-engine-swift 0.83.0, mlx-swift 0.33.2),
-    // whose card-collapse gate is reported as `structure_reseeded` (AB-A-0382).
-    id: "com.xocialize.gaea.trellis2", version: "0.3.0", minGaea: "1.8.0", team: "CFZS6RXUCP",
+    // whose card-collapse gate is reported as `structure_reseeded` (AB-A-0382). 0.4.0 is on mlx-trellis2-swift 0.19.0 and
+    // reports Pixal3D's camera as effective.camera (MES RFC 0015), which Gaea 1.17.0 is the first to place: an older Gaea
+    // would pass the unplaced camera on.
+    id: "com.xocialize.gaea.trellis2", version: "0.4.0", minGaea: "1.17.0", team: "CFZS6RXUCP",
     repo: "https://github.com/xocialize-code/gaea-plugin-trellis2", title: "TRELLIS.2",
     summary: "Microsoft's TRELLIS.2: a textured 3D mesh (GLB) of the object in one picture (MES mesh.generate), at 512, 1024 or 1536; and Pixal3D, which follows the photo pixel for pixel. Built with DINOv3.",
     license: "Apache-2.0", executable: "gaea-trellis2-worker",

@@ -77,6 +77,15 @@ if let gate = StructureGateReport(glb: mesh.data) {
     result["structure_retries"] = gate.retries
     result["structure_gate"] = gate.gate
 }
+// Pixal3D's camera (0.4.0): what the worker reports from the same response and GLB, so golden can compare it.
+if tier.pixal3d {
+    let size = try MattingStep.size(picture)
+    if let camera = try CameraReport(camera: (response as? ImageTo3DResponse)?.camera, glb: mesh.data, pictureSize: (size.0, size.1)) {
+        result["camera"] = ["fov_x_deg": camera.fovX, "to_mesh": camera.toMesh, "crop": camera.crop]
+    } else {
+        result["camera"] = "unavailable"
+    }
+}
 if let out = option("--out") { try mesh.data.write(to: URL(fileURLWithPath: out)) }
 var usage = rusage()
 getrusage(RUSAGE_SELF, &usage)

@@ -23,7 +23,9 @@ let package = Package(
             ?? .package(url: "https://github.com/xocialize-code/gaea-plugin-kit.git", from: "0.14.1"), // 0.14.1 on: the manifest names the engine actually linked (MLXEngineRelease)
         // 0.18.0 adds the card-collapse gate, on by default: a flat structure is redrawn at a derived seed and recorded in
         // the GLB's asset.extras.trellis2, which the worker reports (StructureGateReport, Gaea AB-A-0382).
-        .package(url: "https://github.com/xocialize/mlx-trellis2-swift.git", exact: "0.18.0"),
+        // 0.19.0 reports the square a single-view Pixal3D run cut the picture to (AB-A-0395), the crop of the camera the
+        // worker passes on as effective.camera (MES RFC 0015, CameraReport).
+        .package(url: "https://github.com/xocialize/mlx-trellis2-swift.git", exact: "0.19.0"),
         .package(url: "https://github.com/xocialize/mlx-birefnet-swift.git", from: "0.4.3"),
         // mlx-engine-swift 0.83.0, the fleet's (contract 1.67.0, which adds only the typed imageLocate to the 1.66.0 of
         // 0.82.1; the same GLB bytes on the fox at seed 42). Pinned exactly: a later 0.x could add fields to the worker's memory report

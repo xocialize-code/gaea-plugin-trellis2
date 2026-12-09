@@ -111,6 +111,34 @@ import Testing
         #expect(StructureGateReport(glb: try glb(["asset": ["version": "2.0", "extras": zero]])) == nil)
     }
 
+    @Test func pixal3dReportsItsCameraAndStockDoesNot() throws {
+        let manifest = try trellis2Plugin.manifest()
+        #expect(manifest.version == "0.4.0" && manifest.minGaea == "1.17.0")
+        for offer in manifest.offers {
+            let camera = offer.model["supports"]?["camera"]
+            #expect((offer.modelID ?? "").hasPrefix("pixal3d") ? camera == true : camera == nil, "\(offer.modelID)")
+        }
+    }
+
+    @Test func theCameraComesFromTheResponseAndTheCropFromTheGLB() throws {
+        let matrix: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 2.84, 0, 0, 0, 1]
+        let extras: [String: Any] = ["trellis2": ["pixal3d_crop": [-12.5, 30, 281.2, 281], "pixal3d_image_size": [256, 384]]]
+        let data = try glb(["asset": ["version": "2.0", "extras": extras]])
+        let camera = ImageTo3DCamera(fovXDegrees: 20, cameraToWorld: matrix)
+        let report = try #require(try CameraReport(camera: camera, glb: data, pictureSize: (256, 384)))
+        #expect(report == CameraReport(fovX: 20, toMesh: matrix, crop: [-12.5, 30, 281.2, 281]))
+        #expect(report.effective["camera"]?["fov_x_deg"]?.doubleValue == 20)
+        #expect(report.effective["camera"]?["to_mesh"]?.arrayValue?.count == 16)
+        // A crop of another picture, no crop, or no camera: the run is wrong, not merely unreported.
+        #expect(throws: GPPError.self) { try CameraReport(camera: camera, glb: data, pictureSize: (512, 768)) }
+        #expect(throws: GPPError.self) { try CameraReport(camera: camera, glb: try self.glb(["asset": ["version": "2.0"]]), pictureSize: (256, 384)) }
+        #expect(throws: GPPError.self) { try CameraReport(camera: nil, glb: data, pictureSize: (256, 384)) }
+        // The whole picture stretched to a square (nothing above the matte's threshold): no camera, a warning.
+        let stretched: [String: Any] = ["trellis2": ["pixal3d_crop": [0, 0, 256, 384], "pixal3d_image_size": [256, 384]]]
+        #expect(try CameraReport(camera: camera, glb: try glb(["asset": ["version": "2.0", "extras": stretched]]), pictureSize: (256, 384)) == nil)
+        #expect(CameraReport.unavailable(title: "Pixal3D 1024").code == "camera_unavailable")
+    }
+
     @Test func anOpaqueMatteIsTheImagesSize() throws {
         let matte = try MattingStep.opaque(Image(format: .png, data: Data(), width: 7, height: 5))
         #expect(matte.width == 7 && matte.height == 5 && matte.kind == .softAlpha)

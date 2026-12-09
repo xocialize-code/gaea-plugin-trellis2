@@ -78,6 +78,19 @@ gaea models disable trellis2-1536
 
   If every attempt is flat, the least flat one is kept and the warning says the mesh may still be thin. A run that
   passes first time (most pictures) reports nothing and writes the bytes 0.2.2 wrote.
+- **Pixal3D's camera** (0.4.0, mlx-trellis2-swift 0.19.0, needs Gaea 1.17.0; MES RFC 0015, vrmx-studio's AB-A-0394).
+  The Pixal3D offers state `supports.camera`, and every Pixal3D job reports `effective.camera`, `{fov_x_deg, to_mesh,
+  crop}`: the camera through which the model read the picture, so a client can put the mesh back on it.
+  - The worker reports `to_mesh`, view 0's camera-to-world (row-major), in the frame of the GLB it wrote, and Gaea
+    composes its placement and `size_m` into it. `crop` is the square the package cut the picture to, `[x, y, w, h]` in
+    the picture's pixels (Gaea sends it upright), read from the GLB's `asset.extras.trellis2.pixal3d_crop`.
+  - If the matte finds nothing in the picture, the package stretches the whole picture to a square, which no camera
+    with square pixels describes: the job reports no camera and warns `camera_unavailable`.
+  - Every Pixal3D GLB now carries `asset.extras.trellis2` with the crop, so its JSON differs from 0.3.0's; its geometry
+    and textures (the BIN chunk) don't.
+  - Pixal3D fills out to any alpha at all, so on a picture with a feathered edge the mesh's silhouette is that of the
+    nonzero alpha. On a hard-edged cut-out it lines up with the picture (see Gaea's `tools/acceptance-trellis2.sh`
+    section 10).
 - **The result** is a GLB, +Y up, the object's front facing +Z. TRELLIS.2 makes objects in its own front-facing frame,
   so a three-quarter photo still comes out facing +Z. Gaea centres it (or stands it on the ground with
   `placement: grounded`), scales it to `size_m` (1 m by default), marks it AI-generated, and renders the preview.
@@ -136,7 +149,9 @@ scripts/golden.sh <out-dir>
 GLB, byte for byte, with the texture asked for:
 - TRELLIS.2 at 512: the fox with its background removed, already cut out (`fox-cutout.png`,
   `scripts/fixtures-src/cutout.swift`) and kept whole, another seed, and the detail maps;
-- Pixal3D at 1024: both lanes (which must also equal each other) and another field of view.
+- Pixal3D at 1024: both lanes (which must also equal each other) and another field of view, each reporting the camera
+  in-process reads from the same response and GLB (0.4.0). Against `REF`, an earlier release's GLBs, a Pixal3D case
+  must have the same BIN chunk: 0.4.0's JSON adds the crop.
 
 `FULL=1` adds TRELLIS.2 at 1024 and 1536 and Pixal3D at 1536.
 The fox photo was made with FLUX.2 Klein.
