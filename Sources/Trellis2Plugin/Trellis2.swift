@@ -37,6 +37,9 @@ import UniformTypeIdentifiers
 // - Pixal3D's camera (0.4.0, mlx-trellis2-swift 0.19.0, needs Gaea 1.17.0): every Pixal3D run reports the camera
 //   through which it read the picture as `effective.camera` (MES RFC 0015), `supports.camera` on its offers; the worker
 //   gives it in the GLB's frame and Gaea composes its placement into it (CameraReport, vrmx-studio's AB-A-0394).
+// - Thin shells under max_faces (0.4.1, mlx-trellis2-swift 0.19.1): the face cut is cost-ordered, so a hat brim or a
+//   backpack strap at 2,000 faces stays whole instead of shredding (mlx-3d's AB-T-0758, AB-R-1291). Floaters under
+//   0.1 % of the area can be dropped when they would hold the budget. A mesh the cut reduces differs from 0.4.0's.
 
 public let birefnetID = "birefnet"
 
@@ -499,8 +502,9 @@ public let trellis2Plugin = GaeaPluginDefinition(
     // and the fleet's stack (mlx-engine-swift 0.83.0, mlx-swift 0.33.2),
     // whose card-collapse gate is reported as `structure_reseeded` (AB-A-0382). 0.4.0 is on mlx-trellis2-swift 0.19.0 and
     // reports Pixal3D's camera as effective.camera (MES RFC 0015), which Gaea 1.17.0 is the first to place: an older Gaea
-    // would pass the unplaced camera on.
-    id: "com.xocialize.gaea.trellis2", version: "0.4.0", minGaea: "1.17.0", team: "CFZS6RXUCP",
+    // would pass the unplaced camera on. 0.4.1 is on mlx-trellis2-swift 0.19.1, whose simplify keeps thin shells whole
+    // under max_faces (AB-T-0758); nothing else changes.
+    id: "com.xocialize.gaea.trellis2", version: "0.4.1", minGaea: "1.17.0", team: "CFZS6RXUCP",
     repo: "https://github.com/xocialize-code/gaea-plugin-trellis2", title: "TRELLIS.2",
     summary: "Microsoft's TRELLIS.2: a textured 3D mesh (GLB) of the object in one picture (MES mesh.generate), at 512, 1024 or 1536; and Pixal3D, which follows the photo pixel for pixel. Built with DINOv3.",
     license: "Apache-2.0", executable: "gaea-trellis2-worker",

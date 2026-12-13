@@ -113,7 +113,7 @@ import Testing
 
     @Test func pixal3dReportsItsCameraAndStockDoesNot() throws {
         let manifest = try trellis2Plugin.manifest()
-        #expect(manifest.version == "0.4.0" && manifest.minGaea == "1.17.0")
+        #expect(manifest.version == "0.4.1" && manifest.minGaea == "1.17.0")
         for offer in manifest.offers {
             let camera = offer.model["supports"]?["camera"]
             #expect((offer.modelID ?? "").hasPrefix("pixal3d") ? camera == true : camera == nil, "\(offer.modelID)")

@@ -25,7 +25,9 @@ let package = Package(
         // the GLB's asset.extras.trellis2, which the worker reports (StructureGateReport, Gaea AB-A-0382).
         // 0.19.0 reports the square a single-view Pixal3D run cut the picture to (AB-A-0395), the crop of the camera the
         // worker passes on as effective.camera (MES RFC 0015, CameraReport).
-        .package(url: "https://github.com/xocialize/mlx-trellis2-swift.git", exact: "0.19.0"),
+        // 0.19.1 is 0.19.0 with 0.21.0's simplify (AB-T-0758): a max_faces cut keeps thin shells whole (a hat brim at 2,000
+        // faces) instead of shredding them; same engine pins as 0.19.0 (0.20.0 on need mlx-engine-swift 0.87.0).
+        .package(url: "https://github.com/xocialize/mlx-trellis2-swift.git", exact: "0.19.1"),
         .package(url: "https://github.com/xocialize/mlx-birefnet-swift.git", from: "0.4.3"),
         // mlx-engine-swift 0.83.0, the fleet's (contract 1.67.0, which adds only the typed imageLocate to the 1.66.0 of
         // 0.82.1; the same GLB bytes on the fox at seed 42). Pinned exactly: a later 0.x could add fields to the worker's memory report

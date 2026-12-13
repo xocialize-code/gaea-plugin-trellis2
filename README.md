@@ -78,6 +78,11 @@ gaea models disable trellis2-1536
 
   If every attempt is flat, the least flat one is kept and the warning says the mesh may still be thin. A run that
   passes first time (most pictures) reports nothing and writes the bytes 0.2.2 wrote.
+- **Thin shells under `max_faces`** (0.4.1, mlx-trellis2-swift 0.19.1; mlx-3d's AB-T-0758, AB-R-1291). The face cut is
+  cost-ordered, so a thin shell keeps its shape at a deep cut: a hat brim, a backpack strap or a horn band at 2,000 faces
+  was shredded before (11 of 16 trial accessories lost 35–74 % of their surface) and is whole now (12 of 16 within 1 %,
+  all 16 within 1.4 % at 4,000). Floaters under 0.1 % of the area (2 % at most) can be dropped when they would hold the
+  budget. A mesh the cut reduces differs from 0.4.0's; one already under the cap is unchanged.
 - **Pixal3D's camera** (0.4.0, mlx-trellis2-swift 0.19.0, needs Gaea 1.17.0; MES RFC 0015, vrmx-studio's AB-A-0394).
   The Pixal3D offers state `supports.camera`, and every Pixal3D job reports `effective.camera`, `{fov_x_deg, to_mesh,
   crop}`: the camera through which the model read the picture, so a client can put the mesh back on it.
