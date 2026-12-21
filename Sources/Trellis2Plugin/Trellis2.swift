@@ -13,15 +13,15 @@ import UniformTypeIdentifiers
 //
 // - Three models, one per resolution, because each takes its own memory (AB-R-0811, measured on an M5 Max 128 GB with
 //   BiRefNet in the same process; AB-R-0814 for textures past 1024): trellis2-512 is charged 38 GB (textures up to 2048)
-//   and takes about a minute; trellis2-1024 69 GB and 8 to
-//   9 minutes; trellis2-1536 72 GB and 7 to 11. 512 answers draft and standard, 1024 best; 1536 runs when a request asks
+//   and takes about a minute; trellis2-1024 61 GB and 8 to
+//   9 minutes; trellis2-1536 61 GB and 7 to 11. 512 answers draft and standard, 1024 best; 1536 runs when a request asks
 //   for `resolution: 1536` or names it. An operator who wants only quick meshes (a preview server) disables the other two
 //   with `gaea models disable`.
 // - Pixal3D (0.2.0; Tencent ARC, MIT, on TRELLIS.2's decoders): two more models, pixal3d-1024 and pixal3d-1536, that
 //   follow the photo pixel for pixel through its camera (`x-pixal3d.fov`, 20° by default). They fix what stock
 //   TRELLIS.2 invents on thin and layered subjects, and come back in the photo's own view. Named-only until an operator
-//   has looked at them. Each has two lanes: `bf16` (71.3 / 76.2 GB) and `bf16-lowmem`, the same bytes from flows kept
-//   in bf16 (60.3 / 65.2 GB, 8 to 15 % slower), which Gaea falls back to when the first doesn't fit.
+//   has looked at them. Each has two lanes: `bf16` (71.3 / 63.9 GB) and `bf16-lowmem`, the same bytes from flows kept
+//   in bf16 (60.3 / 52.9 GB, 8 to 15 % slower), which Gaea falls back to when the first doesn't fit.
 // - Detail maps (0.2.0): `x-trellis2.normal_map` and `x-trellis2.ao_map` add a tangent-space normal map and an
 //   ambient-occlusion map at the texture's size, on every model. Off by default.
 // - Background removal: an opaque picture is cut out with BiRefNet first (a companion model of the plugin, prepared
@@ -40,6 +40,9 @@ import UniformTypeIdentifiers
 // - Thin shells under max_faces (0.4.1, mlx-trellis2-swift 0.19.1): the face cut is cost-ordered, so a hat brim or a
 //   backpack strap at 2,000 faces stays whole instead of shredding (mlx-3d's AB-T-0758, AB-R-1291). Floaters under
 //   0.1 % of the area can be dropped when they would hold the budget. A mesh the cut reduces differs from 0.4.0's.
+// - Low-memory decode (0.4.2, mlx-trellis2-swift 0.19.2): the four cascade models decode in row chunks, the same GLB
+//   bytes at a lower peak, and are charged less: trellis2-1024 69 → 61 GB, trellis2-1536 72 → 61, pixal3d-1536 76.2 →
+//   63.9 (65.2 → 52.9 bf16-lowmem). pixal3d-1024 keeps its charge; trellis2-512 doesn't chunk (mlx-3d's AB-R-1310).
 
 public let birefnetID = "birefnet"
 
@@ -70,10 +73,10 @@ public let tiers: [Tier] = [
          isDefault: true),
     Tier(id: "trellis2-1024", title: "TRELLIS.2 1024", mode: ImageTo3DContract.res1024, resolution: 1024, qualityTiers: ["best"],
          textureSizes: [512, 1024, 2048, 4096],
-         notes: "TRELLIS.2's 1024 cascade: finer shape and texture, 8 to 9 minutes and 69 GB. Best quality.", isDefault: false),
+         notes: "TRELLIS.2's 1024 cascade: finer shape and texture, 8 to 9 minutes and 61 GB. Best quality.", isDefault: false),
     Tier(id: "trellis2-1536", title: "TRELLIS.2 1536", mode: ImageTo3DContract.res1536, resolution: 1536, qualityTiers: ["best"],
          textureSizes: [512, 1024, 2048, 4096],
-         notes: "TRELLIS.2's 1536 cascade, the most detail: 7 to 11 minutes and 72 GB. Runs for resolution 1536, or by name.",
+         notes: "TRELLIS.2's 1536 cascade, the most detail: 7 to 11 minutes and 61 GB. Runs for resolution 1536, or by name.",
          isDefault: false),
     Tier(id: "pixal3d-1024", title: "Pixal3D 1024", mode: ImageTo3DContract.res1024, resolution: 1024, qualityTiers: ["best"],
          textureSizes: [512, 1024, 2048, 4096],
@@ -82,7 +85,7 @@ public let tiers: [Tier] = [
          isDefault: false, pixal3d: true),
     Tier(id: "pixal3d-1536", title: "Pixal3D 1536", mode: ImageTo3DContract.res1536, resolution: 1536, qualityTiers: ["best"],
          textureSizes: [512, 1024, 2048, 4096],
-         notes: "Pixal3D on the 1536 cascade, the most detail: about 8 to 10 minutes; 76 GB, or 65 GB on its bf16-lowmem lane.",
+         notes: "Pixal3D on the 1536 cascade, the most detail: about 8 to 10 minutes; 64 GB, or 53 GB on its bf16-lowmem lane.",
          isDefault: false, pixal3d: true),
 ]
 
@@ -161,6 +164,9 @@ public func configuration(_ tier: Tier, lane: String? = nil) -> Trellis2Configur
     var configuration = tier.pixal3d ? Trellis2Configuration.pixal3dLane(tier.mode, maxAtlasSize: atlas)
                                      : Trellis2Configuration.lane(tier.mode, maxAtlasSize: atlas)
     if tier.pixal3d, lane == lowMemoryLane { configuration.flowWeightsBF16 = true }
+    // The cascade lanes decode in row chunks (mlx-trellis2-swift 0.19.2): the same GLB bytes at a lower peak, charged
+    // its own footprint. res512 keeps the plain decode: its peak is the bake, and chunking gave it nothing.
+    if tier.resolution > 512 { configuration.lowMemoryDecode = true }
     configuration.matting = MattingStep.hook
     return configuration
 }
@@ -503,8 +509,9 @@ public let trellis2Plugin = GaeaPluginDefinition(
     // whose card-collapse gate is reported as `structure_reseeded` (AB-A-0382). 0.4.0 is on mlx-trellis2-swift 0.19.0 and
     // reports Pixal3D's camera as effective.camera (MES RFC 0015), which Gaea 1.17.0 is the first to place: an older Gaea
     // would pass the unplaced camera on. 0.4.1 is on mlx-trellis2-swift 0.19.1, whose simplify keeps thin shells whole
-    // under max_faces (AB-T-0758); nothing else changes.
-    id: "com.xocialize.gaea.trellis2", version: "0.4.1", minGaea: "1.17.0", team: "CFZS6RXUCP",
+    // under max_faces (AB-T-0758); nothing else changes. 0.4.2 is on 0.19.2: low-memory decode on the cascades, charged
+    // its measured figures (AB-R-1310).
+    id: "com.xocialize.gaea.trellis2", version: "0.4.2", minGaea: "1.17.0", team: "CFZS6RXUCP",
     repo: "https://github.com/xocialize-code/gaea-plugin-trellis2", title: "TRELLIS.2",
     summary: "Microsoft's TRELLIS.2: a textured 3D mesh (GLB) of the object in one picture (MES mesh.generate), at 512, 1024 or 1536; and Pixal3D, which follows the photo pixel for pixel. Built with DINOv3.",
     license: "Apache-2.0", executable: "gaea-trellis2-worker",

@@ -45,19 +45,21 @@ import Testing
             let offer = try #require(manifest.offers.first { $0.modelID == tier.id })
             #expect(offer.model["default"] == .bool(tier.isDefault) && offer.model["named_only"] == nil)
         }
-        // Each lane is charged its tier's bound (AB-A-0262; 38 GB at 512 for textures up to 2048, AB-R-0814).
+        // Each lane is charged its tier's bound (AB-A-0262; 38 GB at 512 for textures up to 2048, AB-R-0814); the cascades
+        // decode in row chunks and are charged 61 GB (AB-R-1310).
         let need = stock.map { tier in manifest.models.first { $0.id == tier.id }!.lanes[0].resolved }
             .map { $0.persistentBytes + $0.peakTransientBytes }
-        #expect(need == [38_000_000_000, 69_000_000_000, 72_000_000_000])
+        #expect(need == [38_000_000_000, 61_000_000_000, 61_000_000_000])
+        #expect(tiers.map { configuration($0).lowMemoryDecode ?? false } == tiers.map { $0.resolution > 512 })
     }
 
     @Test func pixal3dIsNamedOnlyWithTwoLanesAndItsOwnWeights() throws {
         let manifest = try trellis2Plugin.manifest()
-        for (id, fp32, bf16) in [("pixal3d-1024", 70.4, 59.4), ("pixal3d-1536", 75.3, 64.3)] {
+        for (id, fp32, bf16) in [("pixal3d-1024", 70.4, 59.4), ("pixal3d-1536", 63.0, 52.0)] {
             let model = try #require(manifest.models.first { $0.id == id })
             #expect(model.lanes.map(\.id) == ["bf16", "bf16-lowmem"] && model.lanes[0].default && !model.lanes[1].default)
             #expect(model.lanes[0].resolved.weightSources.map(\.repo).contains("xocialize/pixal3d-mlx"))
-            // The package's lane figures (AB-R-0869, AB-R-0870) plus BiRefNet's resident 0.9 GB, charged to the lane.
+            // The package's lane figures (AB-R-0869, AB-R-0870; 1536 low-memory, AB-R-1310) plus BiRefNet's 0.9 GB.
             let need = model.lanes.map { Double($0.resolved.persistentBytes + $0.resolved.peakTransientBytes) / 1e9 }
             #expect(abs(need[0] - (fp32 + 0.9)) < 0.11 && abs(need[1] - (bf16 + 0.9)) < 0.11, "\(id): \(need)")
             let offer = try #require(manifest.offers.first { $0.modelID == id })
@@ -113,7 +115,7 @@ import Testing
 
     @Test func pixal3dReportsItsCameraAndStockDoesNot() throws {
         let manifest = try trellis2Plugin.manifest()
-        #expect(manifest.version == "0.4.1" && manifest.minGaea == "1.17.0")
+        #expect(manifest.version == "0.4.2" && manifest.minGaea == "1.17.0")
         for offer in manifest.offers {
             let camera = offer.model["supports"]?["camera"]
             #expect((offer.modelID ?? "").hasPrefix("pixal3d") ? camera == true : camera == nil, "\(offer.modelID)")

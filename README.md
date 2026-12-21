@@ -24,10 +24,10 @@ Five models on `mesh.generate`. TRELLIS.2 has one per resolution, because each t
 | Model | Runs for | Time on an M5 Max | Charged |
 |---|---|---|---|
 | `trellis2-512` (the default) | draft, standard | about a minute | 38 GB |
-| `trellis2-1024` | best | 8 to 9 minutes | 69 GB |
-| `trellis2-1536` | `resolution: 1536`, or by name | 7 to 11 minutes | 72 GB |
+| `trellis2-1024` | best | 8 to 9 minutes | 61 GB |
+| `trellis2-1536` | `resolution: 1536`, or by name | 7 to 11 minutes | 61 GB |
 | `pixal3d-1024` | by name | 2 to 4 minutes | 71.3 GB, or 60.3 GB on its `bf16-lowmem` lane |
-| `pixal3d-1536` | by name | 8 to 10 minutes | 76.2 GB, or 65.2 GB on its `bf16-lowmem` lane |
+| `pixal3d-1536` | by name | 8 to 10 minutes | 63.9 GB, or 52.9 GB on its `bf16-lowmem` lane |
 
 **Pixal3D** (Tencent ARC, MIT) runs on TRELLIS.2's decoders with its own flows, and follows the photo pixel for pixel
 through a camera. Stock TRELLIS.2 invents what it can't tell from the picture; on thin and layered subjects (a dress, hair)
@@ -41,7 +41,7 @@ Pixal3D keeps the shape the photo shows (mlx-trellis2-swift's README, "Pixal3D m
 - **By name.** Its offers are named-only, so a request runs Pixal3D only by naming it.
 
 The memory is mlx-trellis2-swift's per-tier bound (AB-R-0811: peaks of 30.5, 60.7 and 65.2 GB with BiRefNet in the same
-process; AB-R-0814: a 2048 texture takes res512 to 34.7 GB, so its lane is charged 38 GB). Gaea offers only the models its budget can hold, and an operator who wants only quick meshes (a preview server)
+process; AB-R-0814: a 2048 texture takes res512 to 34.7 GB, so its lane is charged 38 GB; AB-R-1310 for the cascades' low-memory charges). Gaea offers only the models its budget can hold, and an operator who wants only quick meshes (a preview server)
 turns the others off:
 
 ```bash
@@ -83,6 +83,12 @@ gaea models disable trellis2-1536
   was shredded before (11 of 16 trial accessories lost 35–74 % of their surface) and is whole now (12 of 16 within 1 %,
   all 16 within 1.4 % at 4,000). Floaters under 0.1 % of the area (2 % at most) can be dropped when they would hold the
   budget. A mesh the cut reduces differs from 0.4.0's; one already under the cap is unchanged.
+- **Low-memory decode** (0.4.2, mlx-trellis2-swift 0.19.2; mlx-3d's AB-R-1310). The four cascade models decode in row
+  chunks: the same GLB bytes at a lower peak, checked on and off on the Pixal3D path. The charges were re-measured at
+  the heaviest request these models take (a 4096 texture with every map), where the bake now sets the peak:
+  trellis2-1024 69 → 61 GB, trellis2-1536 72 → 61 GB, pixal3d-1536 76.2 → 63.9 GB (65.2 → 52.9 GB on `bf16-lowmem`).
+  pixal3d-1024 keeps its charge (too few measurements near its token bound) and trellis2-512 doesn't chunk (its peak
+  is the bake). At that request pixal3d-1536 peaked at 76.94 GB without chunking, above 0.4.1's 76.2 GB charge.
 - **Pixal3D's camera** (0.4.0, mlx-trellis2-swift 0.19.0, needs Gaea 1.17.0; MES RFC 0015, vrmx-studio's AB-A-0394).
   The Pixal3D offers state `supports.camera`, and every Pixal3D job reports `effective.camera`, `{fov_x_deg, to_mesh,
   crop}`: the camera through which the model read the picture, so a client can put the mesh back on it.

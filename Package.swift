@@ -27,7 +27,8 @@ let package = Package(
         // worker passes on as effective.camera (MES RFC 0015, CameraReport).
         // 0.19.1 is 0.19.0 with 0.21.0's simplify (AB-T-0758): a max_faces cut keeps thin shells whole (a hat brim at 2,000
         // faces) instead of shredding them; same engine pins as 0.19.0 (0.20.0 on need mlx-engine-swift 0.87.0).
-        .package(url: "https://github.com/xocialize/mlx-trellis2-swift.git", exact: "0.19.1"),
+        // 0.19.2 adds 0.22.0's low-memory decode and its measured lane charges (AB-R-1310); same engine pins.
+        .package(url: "https://github.com/xocialize/mlx-trellis2-swift.git", exact: "0.19.2"),
         .package(url: "https://github.com/xocialize/mlx-birefnet-swift.git", from: "0.4.3"),
         // mlx-engine-swift 0.83.0, the fleet's (contract 1.67.0, which adds only the typed imageLocate to the 1.66.0 of
         // 0.82.1; the same GLB bytes on the fox at seed 42). Pinned exactly: a later 0.x could add fields to the worker's memory report
