@@ -83,6 +83,9 @@ gaea models disable trellis2-1536
   was shredded before (11 of 16 trial accessories lost 35–74 % of their surface) and is whole now (12 of 16 within 1 %,
   all 16 within 1.4 % at 4,000). Floaters under 0.1 % of the area (2 % at most) can be dropped when they would hold the
   budget. A mesh the cut reduces differs from 0.4.0's; one already under the cap is unchanged.
+- **Run progress** (0.4.3, mlx-trellis2-swift 0.19.3). A job reports its stage while it runs: `encode`, then
+  `denoise` stage k of n with the sampler step (0–12), `upsample`, `decode` and `postprocess` (the bake). Before
+  0.4.3 a job read "loading …" for its whole run. The GLBs are byte-identical.
 - **Low-memory decode** (0.4.2, mlx-trellis2-swift 0.19.2; mlx-3d's AB-R-1310). The four cascade models decode in row
   chunks: the same GLB bytes at a lower peak, checked on and off on the Pixal3D path. The charges were re-measured at
   the heaviest request these models take (a 4096 texture with every map), where the bake now sets the peak:

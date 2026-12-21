@@ -40,6 +40,8 @@ import UniformTypeIdentifiers
 // - Thin shells under max_faces (0.4.1, mlx-trellis2-swift 0.19.1): the face cut is cost-ordered, so a hat brim or a
 //   backpack strap at 2,000 faces stays whole instead of shredding (mlx-3d's AB-T-0758, AB-R-1291). Floaters under
 //   0.1 % of the area can be dropped when they would hold the budget. A mesh the cut reduces differs from 0.4.0's.
+// - Run progress (0.4.3, mlx-trellis2-swift 0.19.3): a job reports its stage while it runs (encode, denoise k of n with
+//   the sampler step, upsample, decode, postprocess) instead of "loading" for the whole run. Same GLBs.
 // - Low-memory decode (0.4.2, mlx-trellis2-swift 0.19.2): the four cascade models decode in row chunks, the same GLB
 //   bytes at a lower peak, and are charged less: trellis2-1024 69 → 61 GB, trellis2-1536 72 → 61, pixal3d-1536 76.2 →
 //   63.9 (65.2 → 52.9 bf16-lowmem). pixal3d-1024 keeps its charge; trellis2-512 doesn't chunk (mlx-3d's AB-R-1310).
@@ -510,8 +512,8 @@ public let trellis2Plugin = GaeaPluginDefinition(
     // reports Pixal3D's camera as effective.camera (MES RFC 0015), which Gaea 1.17.0 is the first to place: an older Gaea
     // would pass the unplaced camera on. 0.4.1 is on mlx-trellis2-swift 0.19.1, whose simplify keeps thin shells whole
     // under max_faces (AB-T-0758); nothing else changes. 0.4.2 is on 0.19.2: low-memory decode on the cascades, charged
-    // its measured figures (AB-R-1310).
-    id: "com.xocialize.gaea.trellis2", version: "0.4.2", minGaea: "1.17.0", team: "CFZS6RXUCP",
+    // its measured figures (AB-R-1310). 0.4.3 is on 0.19.3: the run reports its stage and sampler steps.
+    id: "com.xocialize.gaea.trellis2", version: "0.4.3", minGaea: "1.17.0", team: "CFZS6RXUCP",
     repo: "https://github.com/xocialize-code/gaea-plugin-trellis2", title: "TRELLIS.2",
     summary: "Microsoft's TRELLIS.2: a textured 3D mesh (GLB) of the object in one picture (MES mesh.generate), at 512, 1024 or 1536; and Pixal3D, which follows the photo pixel for pixel. Built with DINOv3.",
     license: "Apache-2.0", executable: "gaea-trellis2-worker",
